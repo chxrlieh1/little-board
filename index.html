@@ -1,0 +1,27 @@
+<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name=robots content="noindex, nofollow"><meta name=referrer content=no-referrer><title>Board</title>
+<style>:root{color-scheme:light dark}body{margin:0;background:light-dark(#f9f9f9,#0b0b0b);color:light-dark(#666,#9c9c9c);font:15px/1.45 system-ui,sans-serif}#msg{padding:22vh 24px;text-align:center}</style></head>
+<body><p id=msg>Loading…</p><script>
+const REPO='chxrlieh1/little-board',say=t=>{document.getElementById('msg').textContent=t};
+const load=src=>new Promise(ok=>{const t=document.createElement('script');t.src=src;t.onload=t.onerror=ok;setTimeout(ok,4000);document.head.append(t)});
+const unhex=h=>Uint8Array.from(h.match(/../g),x=>parseInt(x,16));
+async function unlock(box,key){
+  const sub=async l=>new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(l+key))),ct=Uint8Array.from(atob(box.ct),c=>c.charCodeAt(0)),iv=unhex(box.iv);
+  const mk=await crypto.subtle.importKey('raw',await sub('mac'),{name:'HMAC',hash:'SHA-256'},false,['verify']);
+  if(!await crypto.subtle.verify('HMAC',mk,unhex(box.mac),new Uint8Array([...iv,...ct])))throw new Error('locked');
+  const ek=await crypto.subtle.importKey('raw',await sub('enc'),'AES-CBC',false,['decrypt']),z=await crypto.subtle.decrypt({name:'AES-CBC',iv},ek,ct);
+  return new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('gzip'))).text()}
+async function box(){const t=Date.now();
+  for(const [u,o] of [[`https://api.github.com/repos/${REPO}/contents/data.json?ref=data&t=${t}`,{headers:{Accept:'application/vnd.github.raw+json'}}],[`https://raw.githubusercontent.com/${REPO}/data/data.json?t=${t}`,{}]])
+    try{const r=await fetch(u,{cache:'no-store',...o});if(r.ok)return await r.json()}catch{}
+  throw new Error('offline')}
+(async()=>{const href=location.href;let key=(href.match(/[#&?]k=([0-9a-f]{64})/)||[])[1];
+  try{key?localStorage.setItem('board-key',key):key=localStorage.getItem('board-key')}catch{}
+  if(!key)return say('This page is locked. Open it from its private link.');
+  try{const [html]=await Promise.all([box().then(b=>unlock(b,key)),href.includes('tgWebApp')?load('https://telegram.org/js/telegram-web-app.js'):0]);
+    try{Telegram.WebApp.ready();Telegram.WebApp.expand()}catch{}
+    const d=new DOMParser().parseFromString(html,'text/html'),js=[...d.querySelectorAll('script:not([type])')].map(s=>{s.remove();return s.textContent});
+    document.querySelectorAll('style').forEach(s=>s.remove());document.head.append(...d.head.querySelectorAll('style'));document.body.replaceChildren(...d.body.children);
+    js.forEach(t=>{const s=document.createElement('script');s.textContent=t;document.body.append(s)})}
+  catch(e){console.error(e);say(e.message==='offline'?"Couldn't load it. Check your connection and try again.":e.message==='locked'?'This link is out of date.':'Something went wrong showing this page.')}})();
+</script></body></html>
